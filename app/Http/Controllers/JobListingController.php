@@ -9,11 +9,25 @@ use Inertia\Inertia;
 
 class JobListingController extends Controller
 {
+    private function attachLogoUrl(JobListing $job): JobListing
+    {
+        if (! empty($job->company_logo_path)) {
+            $job->setAttribute('company_logo_url', '/storage/' . ltrim($job->company_logo_path, '/'));
+        } elseif ($job->relationLoaded('user') && $job->user) {
+            $job->setAttribute('company_logo_url', $job->user->profileAvatarUrl());
+        } else {
+            $job->setAttribute('company_logo_url', null);
+        }
+
+        return $job;
+    }
+
     public function index(Request $request)
     {
         $user = $request->user();
 
         $jobs = JobListing::query()
+            ->with('user:id,name,avatar_path,avatar_url')
             ->where('status', 'open')
             ->withCount('applications')
             ->when($request->filled('search'), function ($q) use ($request) {
@@ -27,7 +41,8 @@ class JobListingController extends Controller
             ->when($request->filled('job_type'), fn ($q) => $q->where('job_type', $request->string('job_type')))
             ->when($request->filled('category'), fn ($q) => $q->where('category', $request->string('category')))
             ->latest()
-            ->get();
+            ->get()
+            ->map(fn (JobListing $job) => $this->attachLogoUrl($job));
 
         $savedJobIds = $user
             ? $user->savedJobs()->pluck('job_listings.id')->all()
@@ -113,6 +128,9 @@ class JobListingController extends Controller
 
     public function show(Request $request, JobListing $job)
     {
+        $job->load('user:id,name,avatar_path,avatar_url');
+        $this->attachLogoUrl($job);
+
         $user = $request->user();
         $isOwner = $user && $user->role === 'employer' && $user->id === $job->user_id;
 
@@ -124,7 +142,7 @@ class JobListingController extends Controller
         }
 
         $applications = $isOwner
-            ? Application::with('user:id,name,email,headline,location,phone')
+            ? Application::with('user:id,name,email,headline,location,phone,avatar_path,avatar_url')
                 ->withCount(['messages as unread_count' => function ($q) use ($user) {
                     $q->where('sender_id', '!=', $user->id);
                 }])
@@ -158,9 +176,11 @@ class JobListingController extends Controller
     {
         $jobs = $request->user()
             ->savedJobs()
+            ->with('user:id,name,avatar_path,avatar_url')
             ->withCount('applications')
             ->latest('saved_jobs.created_at')
-            ->get();
+            ->get()
+            ->map(fn (JobListing $job) => $this->attachLogoUrl($job));
 
         return Inertia::render('Jobs/Saved', [
             'jobs' => $jobs,
@@ -171,10 +191,12 @@ class JobListingController extends Controller
     {
         abort_unless($request->user()->role === 'employer', 403, 'Hanya employer yang dapat mengakses halaman ini.');
 
-        $jobs = JobListing::where('user_id', $request->user()->id)
+        $jobs = JobListing::with('user:id,name,avatar_path,avatar_url')
+            ->where('user_id', $request->user()->id)
             ->withCount('applications')
             ->latest()
-            ->get();
+            ->get()
+            ->map(fn (JobListing $job) => $this->attachLogoUrl($job));
 
         return Inertia::render('Employer/Jobs', [
             'jobs' => $jobs,

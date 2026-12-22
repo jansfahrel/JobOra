@@ -44,7 +44,12 @@ const navItems = [
 
 function ProfileDropdown({ user }) {
     const [open, setOpen] = useState(false);
+    const [imgBroken, setImgBroken] = useState(false);
     const boxRef = useRef(null);
+
+    useEffect(() => {
+        setImgBroken(false);
+    }, [user?.avatar_url, user?.avatar_version]);
 
     useEffect(() => {
         const onClickOutside = (e) => {
@@ -63,6 +68,10 @@ function ProfileDropdown({ user }) {
         .join('')
         .toUpperCase();
 
+    const avatarSrc = user?.avatar_url
+        ? `${user.avatar_url}${user.avatar_version ? `${user.avatar_url.includes('?') ? '&' : '?'}v=${user.avatar_version}` : ''}`
+        : null;
+
     return (
         <div ref={boxRef} className="relative">
             <button
@@ -70,11 +79,12 @@ function ProfileDropdown({ user }) {
                 onClick={() => setOpen((v) => !v)}
                 className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white pl-1.5 pr-3 py-1 text-sm font-medium text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer"
             >
-                {user?.avatar_url ? (
+                {avatarSrc && !imgBroken ? (
                     <img
-                        src={user.avatar_url}
+                        src={avatarSrc}
                         alt={user.name}
                         referrerPolicy="no-referrer"
+                        onError={() => setImgBroken(true)}
                         className="w-7 h-7 rounded-full object-cover"
                     />
                 ) : (

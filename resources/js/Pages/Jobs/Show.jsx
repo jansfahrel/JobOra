@@ -1,5 +1,7 @@
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
+import { useEffect, useMemo, useState } from 'react';
 import JobOraLayout from '@/Layouts/JobOraLayout';
+import CompanyLogo from '@/Components/CompanyLogo';
 
 const jobTypeLabels = {
     full_time: 'Full Time',
@@ -42,8 +44,12 @@ export default function Show({
     const { auth } = usePage().props;
     const user = auth?.user;
 
+    const questions = job.screening_questions ?? [];
+    const hasCvQuestion = questions.some((q) => q.type === 'cv');
+    const hasPhotoQuestion = questions.some((q) => q.type === 'photo');
+
     const initialAnswers = Object.fromEntries(
-        (job.screening_questions ?? [])
+        questions
             .filter((q) => (q.type ?? 'text') === 'text')
             .map((q) => [q.id, ''])
     );
@@ -51,12 +57,62 @@ export default function Show({
     const { data, setData, post, processing, errors } = useForm({
         cover_letter: '',
         cv: null,
+        avatar: null,
         answers: initialAnswers,
     });
 
+    const [applyModalOpen, setApplyModalOpen] = useState(false);
+    const [step, setStep] = useState(0);
+    const [avatarPreviewUrl, setAvatarPreviewUrl] = useState(user?.avatar_url ?? null);
+
+    // Susun langkah (steps) secara dinamis sesuai permintaan lowongan
+    const steps = useMemo(() => {
+        const list = [];
+
+        if (questions.length > 0) {
+            list.push({ id: 'questions', title: 'Pertanyaan Penyaringan' });
+        }
+
+        if (hasCvQuestion || job.requires_cv || questions.length === 0) {
+            list.push({ id: 'cv', title: 'Unggah CV / Resume' });
+        }
+
+        list.push({ id: 'review', title: hasPhotoQuestion ? 'Foto Profil & Kirim' : 'Catatan & Kirim Lamaran' });
+
+        return list;
+    }, [questions.length, hasCvQuestion, hasPhotoQuestion, job.requires_cv]);
+
+    useEffect(() => {
+        if (!data.avatar) {
+            setAvatarPreviewUrl(user?.avatar_url ?? null);
+            return;
+        }
+        const url = URL.createObjectURL(data.avatar);
+        setAvatarPreviewUrl(url);
+        return () => URL.revokeObjectURL(url);
+    }, [data.avatar, user?.avatar_url]);
+
+    useEffect(() => {
+        if (step >= steps.length) {
+            setStep(Math.max(0, steps.length - 1));
+        }
+    }, [step, steps.length]);
+
+    const openApplyModal = () => {
+        if (!user) {
+            router.visit('/login');
+            return;
+        }
+        setStep(0);
+        setApplyModalOpen(true);
+    };
+
     const handleApply = (e) => {
         e.preventDefault();
-        post(`/jobs/${job.id}/apply`, { forceFormData: true });
+        post(`/jobs/${job.id}/apply`, {
+            forceFormData: true,
+            onSuccess: () => setApplyModalOpen(false),
+        });
     };
 
     const handleStatusChange = (applicationId, status) => {
@@ -85,8 +141,15 @@ export default function Show({
     );
 
     const hasDefaultCv = Boolean(user?.default_cv_name);
-    const questions = job.screening_questions ?? [];
-    const hasCvQuestion = questions.some((q) => q.type === 'cv');
+    const currentStep = steps[step] ?? steps[0];
+    const progressPercent = Math.round(((step + 1) / Math.max(1, steps.length)) * 100);
+
+    const initials = (user?.name || 'U')
+        .split(' ')
+        .slice(0, 2)
+        .map((s) => s[0])
+        .join('')
+        .toUpperCase();
 
     return (
         <>
@@ -102,21 +165,15 @@ export default function Show({
                     </Link>
 
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                        <div className="lg:col-span-7 space-y-5">
+                        <div className="lg:col-span-8 space-y-5">
                             <section className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
                                 <div className="flex items-start justify-between gap-4">
                                     <div className="flex items-start gap-3.5">
-                                        {job.company_logo_url ? (
-                                            <img
-                                                src={job.company_logo_url}
-                                                alt={job.company_name}
-                                                className="w-12 h-12 rounded-xl object-cover border border-slate-200 shrink-0"
-                                            />
-                                        ) : (
-                                            <div className="w-12 h-12 rounded-xl bg-slate-900 text-white font-bold text-sm flex items-center justify-center shrink-0">
-                                                {job.company_name?.slice(0, 2)?.toUpperCase() || 'JO'}
-                                            </div>
-                                        )}
+                                        <CompanyLogo
+                                            src={job.company_logo_url || job.user?.avatar_url}
+                                            name={job.company_name || job.title}
+                                            size="md"
+                                        />
                                         <div>
                                             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
                                                 {job.title}
@@ -150,6 +207,11 @@ export default function Show({
                                     {job.requires_cv && (
                                         <span className="font-semibold bg-amber-50 text-amber-800 border border-amber-200/80 px-3 py-1 rounded-lg">
                                             Wajib CV
+                                        </span>
+                                    )}
+                                    {questions.length > 0 && (
+                                        <span className="font-semibold bg-blue-50 text-blue-700 border border-blue-200/80 px-3 py-1 rounded-lg">
+                                            {questions.length} Pertanyaan Seleksi
                                         </span>
                                     )}
                                 </div>
@@ -261,16 +323,6 @@ export default function Show({
                                                         </div>
                                                     )}
 
-                                                    {app.profile_snapshot && (
-                                                        <div className="flex flex-wrap gap-1.5 text-[11px] text-slate-600">
-                                                            {(app.profile_snapshot.skills ?? []).map((skill) => (
-                                                                <span key={skill} className="rounded bg-white border border-slate-200 px-2 py-0.5">
-                                                                    {skill}
-                                                                </span>
-                                                            ))}
-                                                        </div>
-                                                    )}
-
                                                     {app.cover_letter && (
                                                         <div className="rounded-lg bg-white border border-slate-200/80 p-3 text-sm text-slate-700 whitespace-pre-line">
                                                             {app.cover_letter}
@@ -284,7 +336,7 @@ export default function Show({
                             )}
                         </div>
 
-                        <aside className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-6 space-y-4 lg:sticky lg:top-24">
+                        <aside className="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-6 space-y-4 lg:sticky lg:top-24">
                             {isOwner ? (
                                 <div className="space-y-3">
                                     <h2 className="text-base font-bold text-slate-900">Ringkasan Rekrutmen</h2>
@@ -306,7 +358,7 @@ export default function Show({
                                 <div className="space-y-3">
                                     <h2 className="text-base font-bold text-slate-900">Siap melamar posisi ini?</h2>
                                     <p className="text-sm text-slate-600">
-                                        Masuk sebagai pencari kerja untuk mengirim CV dan berdiskusi langsung dengan tim rekrutmen.
+                                        Masuk sebagai pencari kerja untuk mengisi pertanyaan seleksi dan mengirim lamaran.
                                     </p>
                                     <Link
                                         href="/login"
@@ -330,39 +382,86 @@ export default function Show({
                                             Status saat ini: {statusLabels[myApplication?.status] ?? myApplication?.status}
                                         </p>
                                     </div>
-                                    <div className="flex flex-col sm:flex-row gap-2">
+                                    <div className="flex flex-col gap-2">
                                         {myApplication && (
                                             <Link
                                                 href={`/applications/${myApplication.id}/chat`}
-                                                className="flex-1 text-center rounded-xl bg-blue-600 text-white py-2.5 text-sm font-semibold hover:bg-blue-700 transition-colors"
+                                                className="text-center rounded-xl bg-blue-600 text-white py-2.5 text-sm font-semibold hover:bg-blue-700 transition-colors"
                                             >
                                                 Buka Chat
                                             </Link>
                                         )}
                                         <Link
                                             href="/my-applications"
-                                            className="flex-1 text-center rounded-xl border border-slate-200 text-slate-700 py-2.5 text-sm font-semibold hover:bg-slate-50 transition-colors"
+                                            className="text-center rounded-xl border border-slate-200 text-slate-700 py-2.5 text-sm font-semibold hover:bg-slate-50 transition-colors"
                                         >
                                             Riwayat Lamaran
                                         </Link>
                                     </div>
                                 </div>
                             ) : (
-                                <form onSubmit={handleApply} className="space-y-4">
-                                    <div>
-                                        <h2 className="text-base font-bold text-slate-900">Kirim Lamaran</h2>
-                                        <p className="text-xs text-slate-500 mt-0.5">
-                                            {hasDefaultCv
-                                                ? `CV bawaan aktif: ${user.default_cv_name}. Kamu bisa menggantinya di bawah.`
-                                                : 'Lengkapi CV bawaan di Profil agar proses lamaran berikutnya lebih cepat.'}
-                                        </p>
-                                    </div>
+                                <div className="space-y-3">
+                                    <h2 className="text-base font-bold text-slate-900">Lamar posisi ini</h2>
+                                    <p className="text-xs text-slate-500 leading-relaxed">
+                                        {questions.length > 0
+                                            ? `Terdapat ${questions.length} langkah/pertanyaan yang diminta rekruter sebelum lamaran dikirim.`
+                                            : 'Lengkapi CV dan catatan singkat lalu kirim lamaranmu.'}
+                                    </p>
+                                    <button
+                                        type="button"
+                                        onClick={openApplyModal}
+                                        className="w-full rounded-xl bg-blue-600 text-white py-2.5 text-sm font-semibold hover:bg-blue-700 transition-colors cursor-pointer"
+                                    >
+                                        Lamar Sekarang
+                                    </button>
+                                </div>
+                            )}
+                        </aside>
+                    </div>
+                </div>
+            </JobOraLayout>
 
+            {/* Modal Wizard Lamar (seperti gambar) */}
+            {applyModalOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+                    <div className="w-full max-w-xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+                        {/* Header Modal */}
+                        <div className="flex items-center justify-between px-6 pt-5 pb-3">
+                            <h2 className="text-lg font-bold text-slate-900">
+                                Lamar posisi {job.title}
+                            </h2>
+                            <button
+                                type="button"
+                                onClick={() => setApplyModalOpen(false)}
+                                className="w-8 h-8 rounded-lg text-slate-500 hover:bg-slate-100 flex items-center justify-center text-lg cursor-pointer"
+                                aria-label="Tutup"
+                            >
+                                ×
+                            </button>
+                        </div>
+
+                        {/* Progress Bar */}
+                        <div className="px-6 pb-5 flex items-center gap-3">
+                            <div className="flex-1 h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                                <div
+                                    className="h-full bg-blue-600 transition-all duration-300"
+                                    style={{ width: `${progressPercent}%` }}
+                                />
+                            </div>
+                            <span className="text-xs font-semibold text-slate-500 shrink-0">
+                                {step + 1}/{steps.length}
+                            </span>
+                        </div>
+
+                        {/* Body Form Bertahap */}
+                        <form onSubmit={handleApply} className="px-6 pb-6 space-y-5">
+                            {currentStep?.id === 'questions' && (
+                                <div className="space-y-4 max-h-[55vh] overflow-y-auto pr-1">
                                     {questions.map((q) => {
                                         if (q.type === 'cv') {
                                             return (
-                                                <div key={q.id} className="rounded-xl border border-blue-200/80 bg-blue-50/40 p-3.5 space-y-1.5">
-                                                    <label className="block text-xs font-semibold text-slate-800">
+                                                <div key={q.id} className="rounded-xl border border-blue-200 bg-blue-50/40 p-4 space-y-2">
+                                                    <label className="block text-sm font-semibold text-slate-900">
                                                         {q.question} {q.required ? '*' : '(opsional)'}
                                                     </label>
                                                     <input
@@ -377,44 +476,76 @@ export default function Show({
                                         }
 
                                         return (
-                                            <div key={q.id}>
-                                                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                            <div key={q.id} className="space-y-1.5">
+                                                <label className="block text-sm font-semibold text-slate-900">
                                                     {q.question} {q.required ? '*' : '(opsional)'}
                                                 </label>
                                                 <input
                                                     type="text"
                                                     value={data.answers?.[q.id] ?? ''}
                                                     onChange={(e) => setData('answers', { ...data.answers, [q.id]: e.target.value })}
-                                                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+                                                    placeholder="Tulis jawabanmu..."
+                                                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-blue-600 focus:outline-none"
                                                 />
                                                 {errors[`answers.${q.id}`] && (
-                                                    <p className="text-xs text-rose-600 mt-1">{errors[`answers.${q.id}`]}</p>
+                                                    <p className="text-xs text-rose-600">{errors[`answers.${q.id}`]}</p>
                                                 )}
                                             </div>
                                         );
                                     })}
+                                </div>
+                            )}
 
-                                    {!hasCvQuestion && (
-                                        <div>
-                                            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                                                File CV (PDF, DOC, DOCX maks. 5MB) {job.requires_cv && !hasDefaultCv ? '*' : '(opsional)'}
-                                            </label>
+                            {currentStep?.id === 'cv' && (
+                                <div className="space-y-3">
+                                    <h3 className="text-base font-bold text-slate-900">CV / Resume</h3>
+                                    <p className="text-xs text-slate-500">
+                                        {hasDefaultCv
+                                            ? `CV bawaan aktif: ${user.default_cv_name}. Kamu bisa menggantinya di bawah.`
+                                            : 'Unggah file CV (PDF, DOC, DOCX maks. 5MB).'}
+                                    </p>
+                                    <input
+                                        type="file"
+                                        accept=".pdf,.doc,.docx"
+                                        onChange={(e) => setData('cv', e.target.files?.[0] ?? null)}
+                                        className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-xs text-slate-700 bg-slate-50/50"
+                                    />
+                                    {errors.cv && <p className="text-xs text-rose-600">{errors.cv}</p>}
+                                </div>
+                            )}
+
+                            {currentStep?.id === 'review' && (
+                                <div className="space-y-4">
+                                    <div className="flex flex-col items-center gap-2.5 py-1">
+                                        <p className="text-sm font-semibold text-slate-900">Foto Profil Pelamar</p>
+                                        {avatarPreviewUrl ? (
+                                            <img
+                                                src={avatarPreviewUrl}
+                                                alt={user?.name}
+                                                className="w-28 h-28 rounded-full object-cover ring-4 ring-slate-100"
+                                            />
+                                        ) : (
+                                            <div className="w-28 h-28 rounded-full bg-slate-900 text-white text-2xl font-bold flex items-center justify-center">
+                                                {initials}
+                                            </div>
+                                        )}
+                                        <label className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer">
+                                            <span>Ganti Foto untuk Lamaran</span>
                                             <input
                                                 type="file"
-                                                accept=".pdf,.doc,.docx"
-                                                onChange={(e) => setData('cv', e.target.files?.[0] ?? null)}
-                                                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-700 bg-slate-50/50"
+                                                accept="image/png,image/jpeg,image/webp"
+                                                onChange={(e) => setData('avatar', e.target.files?.[0] ?? null)}
+                                                className="hidden"
                                             />
-                                            {errors.cv && <p className="text-xs text-rose-600 mt-1">{errors.cv}</p>}
-                                        </div>
-                                    )}
+                                        </label>
+                                    </div>
 
                                     <div>
                                         <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                                            Catatan singkat untuk rekruter
+                                            Catatan singkat untuk rekruter (opsional)
                                         </label>
                                         <textarea
-                                            rows={4}
+                                            rows={3}
                                             value={data.cover_letter}
                                             onChange={(e) => setData('cover_letter', e.target.value)}
                                             placeholder="Ringkas pengalaman relevan atau ketersediaanmu..."
@@ -424,20 +555,51 @@ export default function Show({
                                             <p className="text-xs text-rose-600 mt-1">{errors.cover_letter}</p>
                                         )}
                                     </div>
+                                </div>
+                            )}
 
+                            {/* Footer Tombol */}
+                            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+                                {step > 0 ? (
+                                    <button
+                                        type="button"
+                                        onClick={() => setStep((s) => Math.max(0, s - 1))}
+                                        className="rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                    >
+                                        Kembali
+                                    </button>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        onClick={() => setApplyModalOpen(false)}
+                                        className="rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                    >
+                                        Batal
+                                    </button>
+                                )}
+
+                                {step < steps.length - 1 ? (
+                                    <button
+                                        type="button"
+                                        onClick={() => setStep((s) => Math.min(steps.length - 1, s + 1))}
+                                        className="rounded-xl bg-blue-600 text-white px-6 py-2.5 text-sm font-semibold hover:bg-blue-700 cursor-pointer"
+                                    >
+                                        Lanjut
+                                    </button>
+                                ) : (
                                     <button
                                         type="submit"
                                         disabled={processing}
-                                        className="w-full rounded-xl bg-blue-600 text-white py-2.5 text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 transition-colors cursor-pointer"
+                                        className="rounded-xl bg-blue-600 text-white px-6 py-2.5 text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
                                     >
-                                        {processing ? 'Mengirim...' : 'Kirim Lamaran'}
+                                        {processing ? 'Mengirim...' : 'Kirim'}
                                     </button>
-                                </form>
-                            )}
-                        </aside>
+                                )}
+                            </div>
+                        </form>
                     </div>
                 </div>
-            </JobOraLayout>
+            )}
         </>
     );
 }

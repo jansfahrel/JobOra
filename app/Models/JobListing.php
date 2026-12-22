@@ -2,11 +2,13 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\Storage;
 
 class JobListing extends Model
 {
+    use HasFactory;
+
     protected $fillable = [
         'user_id',
         'title',
@@ -18,32 +20,22 @@ class JobListing extends Model
         'salary_min',
         'salary_max',
         'description',
-        'status',
         'requires_cv',
         'screening_questions',
+        'status',
     ];
 
-    protected $casts = [
-        'requires_cv' => 'boolean',
-        'screening_questions' => 'array',
-    ];
-
-    protected $appends = [
-        'company_logo_url',
-    ];
-
-    public function getCompanyLogoUrlAttribute(): ?string
+    protected function casts(): array
     {
-        if (! $this->company_logo_path) {
-            return null;
-        }
-
-        return Storage::disk('public')->url($this->company_logo_path);
+        return [
+            'requires_cv' => 'boolean',
+            'screening_questions' => 'array',
+        ];
     }
 
-    public function employer()
+    public function user()
     {
-        return $this->belongsTo(User::class, 'user_id');
+        return $this->belongsTo(User::class);
     }
 
     public function applications()

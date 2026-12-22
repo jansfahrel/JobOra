@@ -6,7 +6,6 @@ use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
-use Illuminate\Support\Facades\Storage;
 
 class User extends Authenticatable
 {
@@ -20,15 +19,23 @@ class User extends Authenticatable
         'avatar_url',
         'avatar_path',
         'phone',
+        'gender',
+        'birth_year',
         'password',
         'role',
         'headline',
+        'about',
         'location',
+        'portfolio_url',
+        'social_url',
         'default_cv_path',
         'default_cv_name',
         'educations',
+        'experiences',
+        'organizations',
         'skills',
         'certifications',
+        'awards',
     ];
 
     protected $hidden = [
@@ -36,28 +43,28 @@ class User extends Authenticatable
         'remember_token',
     ];
 
-    protected $appends = [
-        'avatar_url',
-    ];
-
     protected function casts(): array
     {
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'birth_year' => 'integer',
             'educations' => 'array',
+            'experiences' => 'array',
+            'organizations' => 'array',
             'skills' => 'array',
             'certifications' => 'array',
+            'awards' => 'array',
         ];
     }
 
-    public function getAvatarUrlAttribute(): ?string
+    public function profileAvatarUrl(): ?string
     {
         if ($this->avatar_path) {
-            return Storage::disk('public')->url($this->avatar_path);
+            return '/storage/' . ltrim($this->avatar_path, '/');
         }
 
-        return $this->attributes['avatar_url'] ?? null;
+        return $this->avatar_url;
     }
 
     public function jobListings()

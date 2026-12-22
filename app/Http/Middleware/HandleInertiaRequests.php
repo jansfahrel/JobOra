@@ -29,7 +29,8 @@ class HandleInertiaRequests extends Middleware
                     'headline' => $user->headline,
                     'location' => $user->location,
                     'default_cv_name' => $user->default_cv_name,
-                    'avatar_url' => $user->avatar_url,
+                    'avatar_url' => $user->profileAvatarUrl(),
+                    'avatar_version' => $user->avatar_path ? md5($user->avatar_path) : null,
                 ] : null,
             ],
             'flash' => [
